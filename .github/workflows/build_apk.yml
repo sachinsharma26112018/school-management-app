@@ -24,12 +24,20 @@ jobs:
           channel: 'stable'
           cache: true
 
-      - name: Generate Android files if missing
+      - name: Generate Android files and permissions
         run: |
           if [ ! -d "android" ]; then
             flutter create --org com.myschool --project-name school_app --platforms=android /tmp/tpl
             cp -r /tmp/tpl/android ./android
           fi
+          python3 -c '
+          p = "android/app/src/main/AndroidManifest.xml"
+          s = open(p).read()
+          if "android.permission.INTERNET" not in s:
+              s = s.replace("<application", "<uses-permission android:name=\"android.permission.INTERNET\"/>\n    <application", 1)
+          s = s.replace("android:label=\"school_app\"", "android:label=\"Smart School\"")
+          open(p, "w").write(s)
+          '
 
       - name: Get dependencies
         run: flutter pub get
