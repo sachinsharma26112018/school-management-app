@@ -24,6 +24,41 @@ class SchoolManagementApp extends StatelessWidget {
   }
 }
 
+// ==================== SHARED TIMETABLE VIEW ====================
+class TimetableView extends StatelessWidget {
+  const TimetableView({super.key});
+
+  @override
+  Widget build(BuildContext context) {
+    final timetable = SchoolStore.instance.timetable;
+    return ListView(
+      padding: const EdgeInsets.all(12),
+      children: timetable.entries.map((entry) {
+        return Card(
+          margin: const EdgeInsets.only(bottom: 10),
+          child: ExpansionTile(
+            leading: const Icon(Icons.calendar_today, color: Colors.indigo),
+            title: Text(
+              entry.key,
+              style: const TextStyle(fontWeight: FontWeight.bold),
+            ),
+            initiallyExpanded: entry.key == 'Monday',
+            children: entry.value
+                .map(
+                  (period) => ListTile(
+                    dense: true,
+                    leading: const Icon(Icons.access_time, size: 18),
+                    title: Text(period),
+                  ),
+                )
+                .toList(),
+          ),
+        );
+      }).toList(),
+    );
+  }
+}
+
 // ==================== 1. LOGIN SCREEN ====================
 class LoginScreen extends StatefulWidget {
   const LoginScreen({super.key});
@@ -34,8 +69,9 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   String selectedRole = 'Admin';
-  final TextEditingController _idController = TextEditingController();
-  final TextEditingController _passwordController = TextEditingController();
+  final TextEditingController _idController = TextEditingController(text: 'admin');
+  final TextEditingController _passwordController =
+      TextEditingController(text: '1234');
   final List<String> roles = ['Admin', 'Teacher', 'Student'];
 
   @override
@@ -45,19 +81,60 @@ class _LoginScreenState extends State<LoginScreen> {
     super.dispose();
   }
 
-  void _login() {
-    Widget nextScreen;
-    if (selectedRole == 'Admin') {
-      nextScreen = const AdminDashboard();
-    } else if (selectedRole == 'Teacher') {
-      nextScreen = const TeacherDashboard();
-    } else {
-      nextScreen = const StudentDashboard();
-    }
+  void _onRoleChanged(String role) {
+    setState(() {
+      selectedRole = role;
+      if (role == 'Admin') {
+        _idController.text = 'admin';
+      } else if (role == 'Teacher') {
+        _idController.text = 'teacher';
+      } else {
+        _idController.text = '101';
+      }
+      _passwordController.text = '1234';
+    });
+  }
 
-    Navigator.pushReplacement(
-      context,
-      MaterialPageRoute(builder: (context) => nextScreen),
+  void _login() {
+    final id = _idController.text.trim();
+    final pwd = _passwordController.text.trim();
+
+    if (selectedRole == 'Admin') {
+      if (id.toLowerCase() == 'admin' && pwd == '1234') {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (_) => const AdminDashboard()),
+        );
+      } else {
+        _showError('Galat Admin ID ya Password! (Demo: admin / 1234)');
+      }
+    } else if (selectedRole == 'Teacher') {
+      if (id.toLowerCase() == 'teacher' && pwd == '1234') {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(builder: (_) => const TeacherDashboard()),
+        );
+      } else {
+        _showError('Galat Teacher ID ya Password! (Demo: teacher / 1234)');
+      }
+    } else {
+      final student = SchoolStore.instance.authenticateStudent(id, pwd);
+      if (student != null) {
+        Navigator.pushReplacement(
+          context,
+          MaterialPageRoute(
+            builder: (_) => StudentDashboard(studentId: student.id),
+          ),
+        );
+      } else {
+        _showError('Galat Roll No ya Password! (Demo: 101 / 1234)');
+      }
+    }
+  }
+
+  void _showError(String msg) {
+    ScaffoldMessenger.of(context).showSnackBar(
+      SnackBar(content: Text(msg), backgroundColor: Colors.red),
     );
   }
 
@@ -70,23 +147,26 @@ class _LoginScreenState extends State<LoginScreen> {
           padding: const EdgeInsets.all(24),
           child: Card(
             elevation: 4,
-            shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
+            shape:
+                RoundedRectangleBorder(borderRadius: BorderRadius.circular(20)),
             child: Padding(
               padding: const EdgeInsets.all(24),
               child: Column(
                 mainAxisSize: MainAxisSize.min,
                 children: [
-                  const Icon(Icons.school, size: 70, color: Colors.indigo),
-                  const SizedBox(height: 12),
-                  const Text(
-                    'My School App',
-                    style: TextStyle(fontSize: 24, fontWeight: FontWeight.bold),
+                  const Icon(Icons.school, size: 68, color: Colors.indigo),
+                  const SizedBox(height: 10),
+                  Text(
+                    SchoolStore.instance.schoolName,
+                    textAlign: TextAlign.center,
+                    style: const TextStyle(
+                        fontSize: 22, fontWeight: FontWeight.bold),
                   ),
                   const Text(
                     'Apna Role chunein aur Login karein',
                     style: TextStyle(color: Colors.grey),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 18),
                   Wrap(
                     spacing: 8,
                     children: roles.map((role) {
@@ -94,18 +174,20 @@ class _LoginScreenState extends State<LoginScreen> {
                         label: Text(role),
                         selected: selectedRole == role,
                         onSelected: (selected) {
-                          if (selected) setState(() => selectedRole = role);
+                          if (selected) _onRoleChanged(role);
                         },
                       );
                     }).toList(),
                   ),
-                  const SizedBox(height: 20),
+                  const SizedBox(height: 18),
                   TextField(
                     controller: _idController,
-                    decoration: const InputDecoration(
-                      labelText: 'User ID / Mobile',
-                      prefixIcon: Icon(Icons.person),
-                      border: OutlineInputBorder(),
+                    decoration: InputDecoration(
+                      labelText: selectedRole == 'Student'
+                          ? 'Student Roll No'
+                          : 'User ID',
+                      prefixIcon: const Icon(Icons.person),
+                      border: const OutlineInputBorder(),
                     ),
                   ),
                   const SizedBox(height: 14),
@@ -137,10 +219,18 @@ class _LoginScreenState extends State<LoginScreen> {
                       ),
                     ),
                   ),
-                  const SizedBox(height: 10),
-                  const Text(
-                    'Role select karke seedha Login dabayein',
-                    style: TextStyle(fontSize: 12, color: Colors.grey),
+                  const SizedBox(height: 12),
+                  Container(
+                    padding: const EdgeInsets.all(10),
+                    decoration: BoxDecoration(
+                      color: Colors.grey.shade100,
+                      borderRadius: BorderRadius.circular(8),
+                    ),
+                    child: const Text(
+                      'Demo IDs (Password: 1234):\nAdmin: admin | Teacher: teacher | Student: 101, 102, 103',
+                      textAlign: TextAlign.center,
+                      style: TextStyle(fontSize: 11, color: Colors.black54),
+                    ),
                   ),
                 ],
               ),
@@ -164,12 +254,42 @@ class _AdminDashboardState extends State<AdminDashboard> {
   int _tabIndex = 0;
   final SchoolStore store = SchoolStore.instance;
 
+  void _showSchoolNameDialog() {
+    final nameCtrl = TextEditingController(text: store.schoolName);
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: const Text('School ka Naam Badlein'),
+        content: TextField(
+          controller: nameCtrl,
+          decoration: const InputDecoration(labelText: 'School Name'),
+        ),
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final nav = Navigator.of(ctx);
+              await store.setSchoolName(nameCtrl.text);
+              nav.pop();
+              if (mounted) setState(() {});
+            },
+            child: const Text('Save'),
+          ),
+        ],
+      ),
+    );
+  }
+
   void _showAddStudentDialog() {
     final nameCtrl = TextEditingController();
     final rollCtrl = TextEditingController();
     final classCtrl = TextEditingController(text: '10-A');
     final phoneCtrl = TextEditingController();
     final feeCtrl = TextEditingController(text: '2500');
+    final pwdCtrl = TextEditingController(text: '1234');
 
     showDialog(
       context: context,
@@ -201,6 +321,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
                 keyboardType: TextInputType.number,
                 decoration: const InputDecoration(labelText: 'Monthly Fee (Rs.)'),
               ),
+              TextField(
+                controller: pwdCtrl,
+                decoration: const InputDecoration(labelText: 'Login Password'),
+              ),
             ],
           ),
         ),
@@ -214,25 +338,28 @@ class _AdminDashboardState extends State<AdminDashboard> {
               if (nameCtrl.text.trim().isEmpty || rollCtrl.text.trim().isEmpty) {
                 return;
               }
+              final nav = Navigator.of(ctx);
+              final messenger = ScaffoldMessenger.of(context);
               final newStudent = StudentModel(
                 id: DateTime.now().millisecondsSinceEpoch.toString(),
                 name: nameCtrl.text.trim(),
                 rollNo: rollCtrl.text.trim(),
-                className: classCtrl.text.trim().isEmpty ? '10-A' : classCtrl.text.trim(),
+                className: classCtrl.text.trim().isEmpty
+                    ? '10-A'
+                    : classCtrl.text.trim(),
                 phone: phoneCtrl.text.trim(),
+                password: pwdCtrl.text.trim().isEmpty ? '1234' : pwdCtrl.text.trim(),
                 feeAmount: int.tryParse(feeCtrl.text.trim()) ?? 2500,
                 feePaid: false,
                 totalDays: 1,
                 presentDays: 1,
               );
               await store.addStudent(newStudent);
-              if (mounted) {
-                setState(() {});
-                Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Student Add aur Save ho gaya!')),
-                );
-              }
+              nav.pop();
+              if (mounted) setState(() {});
+              messenger.showSnackBar(
+                const SnackBar(content: Text('Student Add aur Save ho gaya!')),
+              );
             },
             child: const Text('Save'),
           ),
@@ -260,11 +387,10 @@ class _AdminDashboardState extends State<AdminDashboard> {
           ElevatedButton(
             onPressed: () async {
               if (noticeCtrl.text.trim().isEmpty) return;
+              final nav = Navigator.of(ctx);
               await store.addNotice(noticeCtrl.text.trim());
-              if (mounted) {
-                setState(() {});
-                Navigator.pop(ctx);
-              }
+              nav.pop();
+              if (mounted) setState(() {});
             },
             child: const Text('Publish'),
           ),
@@ -281,7 +407,6 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
     Widget bodyContent;
     if (_tabIndex == 0) {
-      // Tab 0: Overview
       bodyContent = ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -319,25 +444,19 @@ class _AdminDashboardState extends State<AdminDashboard> {
               ),
             ],
           ),
-          const SizedBox(height: 20),
-          const Text(
-            'Quick Tips:',
-            style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold),
-          ),
-          const SizedBox(height: 6),
-          const Card(
+          const SizedBox(height: 16),
+          Card(
             child: ListTile(
-              leading: Icon(Icons.info, color: Colors.indigo),
-              title: Text('Data Save System Active Hai'),
-              subtitle: Text(
-                'Niche "Students" tab mein naye bachche add karein aur fees Paid/Pending mark karein.',
-              ),
+              leading: const Icon(Icons.edit, color: Colors.indigo),
+              title: Text(store.schoolName),
+              subtitle: const Text('School ka naam badalne ke liye tap karein'),
+              trailing: const Icon(Icons.arrow_forward_ios, size: 16),
+              onTap: _showSchoolNameDialog,
             ),
           ),
         ],
       );
     } else if (_tabIndex == 1) {
-      // Tab 1: Students & Fees
       bodyContent = store.students.isEmpty
           ? const Center(child: Text('Koi student nahi hai. + button se add karein.'))
           : ListView.builder(
@@ -354,7 +473,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                     ),
                     title: Text('${s.name} (${s.className})'),
                     subtitle: Text(
-                      'Fee: Rs. ${s.feeAmount} | Att: ${s.attendancePercent.toStringAsFixed(0)}%',
+                      'Fee: Rs. ${s.feeAmount} | Pass: ${s.password} | Marks: ${s.percentage.toStringAsFixed(0)}%',
                     ),
                     trailing: Row(
                       mainAxisSize: MainAxisSize.min,
@@ -367,14 +486,14 @@ class _AdminDashboardState extends State<AdminDashboard> {
                           backgroundColor: s.feePaid ? Colors.green : Colors.red,
                           onPressed: () async {
                             await store.toggleFeeStatus(s.id);
-                            setState(() {});
+                            if (mounted) setState(() {});
                           },
                         ),
                         IconButton(
                           icon: const Icon(Icons.delete_outline, color: Colors.grey),
                           onPressed: () async {
                             await store.deleteStudent(s.id);
-                            setState(() {});
+                            if (mounted) setState(() {});
                           },
                         ),
                       ],
@@ -384,7 +503,6 @@ class _AdminDashboardState extends State<AdminDashboard> {
               },
             );
     } else {
-      // Tab 2: Notices
       bodyContent = store.notices.isEmpty
           ? const Center(child: Text('Koi notice nahi hai.'))
           : ListView.builder(
@@ -399,7 +517,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                       icon: const Icon(Icons.delete_outline, color: Colors.red),
                       onPressed: () async {
                         await store.deleteNotice(index);
-                        setState(() {});
+                        if (mounted) setState(() {});
                       },
                     ),
                   ),
@@ -410,7 +528,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Admin Panel'),
+        title: Text('Admin - ${store.schoolName}'),
         backgroundColor: Colors.indigo,
         foregroundColor: Colors.white,
         actions: [
@@ -438,11 +556,12 @@ class _AdminDashboardState extends State<AdminDashboard> {
                 )
               : null,
       bottomNavigationBar: BottomNavigationBar(
+        type: BottomNavigationBarType.fixed,
         currentIndex: _tabIndex,
         onTap: (i) => setState(() => _tabIndex = i),
         items: const [
           BottomNavigationBarItem(icon: Icon(Icons.dashboard), label: 'Overview'),
-          BottomNavigationBarItem(icon: Icon(Icons.people), label: 'Students & Fees'),
+          BottomNavigationBarItem(icon: Icon(Icons.people), label: 'Students'),
           BottomNavigationBarItem(icon: Icon(Icons.campaign), label: 'Notices'),
         ],
       ),
@@ -474,8 +593,11 @@ class _StatCard extends StatelessWidget {
           children: [
             Icon(icon, color: color, size: 28),
             const SizedBox(height: 6),
-            Text(value, style: const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
-            Text(title, style: const TextStyle(fontSize: 12, color: Colors.grey)),
+            Text(value,
+                style:
+                    const TextStyle(fontSize: 20, fontWeight: FontWeight.bold)),
+            Text(title,
+                style: const TextStyle(fontSize: 12, color: Colors.grey)),
           ],
         ),
       ),
@@ -506,19 +628,74 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
 
   Future<void> _saveAttendance() async {
     if (store.students.isEmpty) return;
+    final messenger = ScaffoldMessenger.of(context);
     await store.recordAttendance(_todayPresent);
     int presentCount =
         store.students.where((s) => _todayPresent[s.id] == true).length;
     int absentCount = store.students.length - presentCount;
-    if (mounted) {
-      setState(() {});
-      ScaffoldMessenger.of(context).showSnackBar(
-        SnackBar(
-          content: Text('Saved! Present: $presentCount, Absent: $absentCount'),
-          backgroundColor: Colors.green,
+    if (mounted) setState(() {});
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text('Saved! Present: $presentCount, Absent: $absentCount'),
+        backgroundColor: Colors.green,
+      ),
+    );
+  }
+
+  void _showEditMarksDialog(StudentModel student) {
+    final Map<String, TextEditingController> controllers = {
+      for (var entry in student.marks.entries)
+        entry.key: TextEditingController(text: entry.value.toString()),
+    };
+
+    showDialog(
+      context: context,
+      builder: (ctx) => AlertDialog(
+        title: Text('Marks: ${student.name}'),
+        content: SingleChildScrollView(
+          child: Column(
+            mainAxisSize: MainAxisSize.min,
+            children: controllers.entries.map((entry) {
+              return Padding(
+                padding: const EdgeInsets.only(bottom: 8),
+                child: TextField(
+                  controller: entry.value,
+                  keyboardType: TextInputType.number,
+                  decoration: InputDecoration(
+                    labelText: '${entry.key} (Out of 100)',
+                    border: const OutlineInputBorder(),
+                  ),
+                ),
+              );
+            }).toList(),
+          ),
         ),
-      );
-    }
+        actions: [
+          TextButton(
+            onPressed: () => Navigator.pop(ctx),
+            child: const Text('Cancel'),
+          ),
+          ElevatedButton(
+            onPressed: () async {
+              final nav = Navigator.of(ctx);
+              final messenger = ScaffoldMessenger.of(context);
+              final Map<String, int> updated = {};
+              controllers.forEach((subject, ctrl) {
+                final val = int.tryParse(ctrl.text.trim()) ?? 0;
+                updated[subject] = val.clamp(0, 100);
+              });
+              await store.updateMarks(student.id, updated);
+              nav.pop();
+              if (mounted) setState(() {});
+              messenger.showSnackBar(
+                SnackBar(content: Text('${student.name} ke marks save ho gaye!')),
+              );
+            },
+            child: const Text('Save Marks'),
+          ),
+        ],
+      ),
+    );
   }
 
   void _showAddHomeworkDialog() {
@@ -536,7 +713,8 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
             children: [
               TextField(
                 controller: subjectCtrl,
-                decoration: const InputDecoration(labelText: 'Subject (e.g. Maths) *'),
+                decoration:
+                    const InputDecoration(labelText: 'Subject (e.g. Maths) *'),
               ),
               TextField(
                 controller: classCtrl,
@@ -557,24 +735,27 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
           ),
           ElevatedButton(
             onPressed: () async {
-              if (subjectCtrl.text.trim().isEmpty || taskCtrl.text.trim().isEmpty) {
+              if (subjectCtrl.text.trim().isEmpty ||
+                  taskCtrl.text.trim().isEmpty) {
                 return;
               }
+              final nav = Navigator.of(ctx);
+              final messenger = ScaffoldMessenger.of(context);
               await store.addHomework(
                 HomeworkModel(
                   subject: subjectCtrl.text.trim(),
-                  className: classCtrl.text.trim().isEmpty ? '10-A' : classCtrl.text.trim(),
+                  className: classCtrl.text.trim().isEmpty
+                      ? '10-A'
+                      : classCtrl.text.trim(),
                   task: taskCtrl.text.trim(),
                   date: 'Today',
                 ),
               );
-              if (mounted) {
-                setState(() {});
-                Navigator.pop(ctx);
-                ScaffoldMessenger.of(context).showSnackBar(
-                  const SnackBar(content: Text('Homework Post ho gaya!')),
-                );
-              }
+              nav.pop();
+              if (mounted) setState(() {});
+              messenger.showSnackBar(
+                const SnackBar(content: Text('Homework Post ho gaya!')),
+              );
             },
             child: const Text('Post'),
           ),
@@ -590,7 +771,7 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
       // Tab 0: Attendance
       bodyContent = store.students.isEmpty
           ? const Center(
-              child: Text('Koi student nahi hai. Pehle Admin se student add karein.'),
+              child: Text('Koi student nahi hai. Admin panel se add karein.'),
             )
           : Column(
               children: [
@@ -610,10 +791,12 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
                       final s = store.students[index];
                       final isPresent = _todayPresent[s.id] ?? true;
                       return Card(
-                        margin: const EdgeInsets.symmetric(horizontal: 12, vertical: 5),
+                        margin: const EdgeInsets.symmetric(
+                            horizontal: 12, vertical: 5),
                         child: ListTile(
                           leading: CircleAvatar(
-                            backgroundColor: isPresent ? Colors.green : Colors.red,
+                            backgroundColor:
+                                isPresent ? Colors.green : Colors.red,
                             foregroundColor: Colors.white,
                             child: Text(s.rollNo),
                           ),
@@ -650,8 +833,36 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
                 ),
               ],
             );
-    } else {
-      // Tab 1: Homework
+    } else if (_tabIndex == 1) {
+      // Tab 1: Exam Marks
+      bodyContent = store.students.isEmpty
+          ? const Center(child: Text('Koi student nahi hai.'))
+          : ListView.builder(
+              padding: const EdgeInsets.all(12),
+              itemCount: store.students.length,
+              itemBuilder: (context, index) {
+                final s = store.students[index];
+                return Card(
+                  child: ListTile(
+                    leading: CircleAvatar(
+                      backgroundColor: Colors.teal,
+                      foregroundColor: Colors.white,
+                      child: Text(s.rollNo),
+                    ),
+                    title: Text(s.name),
+                    subtitle: Text(
+                      'Total: ${s.totalMarks}/${s.maxMarks} (${s.percentage.toStringAsFixed(1)}%) - Grade ${s.grade}',
+                    ),
+                    trailing: ElevatedButton(
+                      onPressed: () => _showEditMarksDialog(s),
+                      child: const Text('Marks'),
+                    ),
+                  ),
+                );
+              },
+            );
+    } else if (_tabIndex == 2) {
+      // Tab 2: Homework
       bodyContent = store.homeworks.isEmpty
           ? const Center(child: Text('Koi homework post nahi kiya gaya hai.'))
           : ListView.builder(
@@ -664,16 +875,25 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
                     leading: const Icon(Icons.assignment, color: Colors.teal),
                     title: Text('${hw.subject} (${hw.className})'),
                     subtitle: Text(hw.task),
-                    trailing: Text(hw.date, style: const TextStyle(fontSize: 12)),
+                    trailing: IconButton(
+                      icon: const Icon(Icons.delete_outline, color: Colors.red),
+                      onPressed: () async {
+                        await store.deleteHomework(index);
+                        if (mounted) setState(() {});
+                      },
+                    ),
                   ),
                 );
               },
             );
+    } else {
+      // Tab 3: Timetable
+      bodyContent = const TimetableView();
     }
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('Teacher Panel'),
+        title: Text('Teacher - ${store.schoolName}'),
         backgroundColor: Colors.teal,
         foregroundColor: Colors.white,
         actions: [
@@ -687,7 +907,7 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
         ],
       ),
       body: bodyContent,
-      floatingActionButton: _tabIndex == 1
+      floatingActionButton: _tabIndex == 2
           ? FloatingActionButton.extended(
               onPressed: _showAddHomeworkDialog,
               icon: const Icon(Icons.add),
@@ -695,11 +915,17 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
             )
           : null,
       bottomNavigationBar: BottomNavigationBar(
+        type: BottomNavigationBarType.fixed,
         currentIndex: _tabIndex,
         onTap: (i) => setState(() => _tabIndex = i),
         items: const [
-          BottomNavigationBarItem(icon: Icon(Icons.fact_check), label: 'Attendance'),
-          BottomNavigationBarItem(icon: Icon(Icons.assignment), label: 'Homework'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.fact_check), label: 'Attendance'),
+          BottomNavigationBarItem(icon: Icon(Icons.grade), label: 'Marks'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.assignment), label: 'Homework'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.schedule), label: 'Timetable'),
         ],
       ),
     );
@@ -708,87 +934,38 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
 
 // ==================== 4. STUDENT DASHBOARD ====================
 class StudentDashboard extends StatefulWidget {
-  const StudentDashboard({super.key});
+  final String studentId;
+
+  const StudentDashboard({super.key, required this.studentId});
 
   @override
   State<StudentDashboard> createState() => _StudentDashboardState();
 }
 
 class _StudentDashboardState extends State<StudentDashboard> {
+  int _tabIndex = 0;
   final SchoolStore store = SchoolStore.instance;
-  int _selectedStudentIndex = 0;
 
   @override
   Widget build(BuildContext context) {
     if (store.students.isEmpty) {
       return Scaffold(
-        appBar: AppBar(
-          title: const Text('Student Panel'),
-          backgroundColor: Colors.deepPurple,
-          foregroundColor: Colors.white,
-          actions: [
-            IconButton(
-              icon: const Icon(Icons.logout),
-              onPressed: () => Navigator.pushReplacement(
-                context,
-                MaterialPageRoute(builder: (_) => const LoginScreen()),
-              ),
-            ),
-          ],
-        ),
-        body: const Center(
-          child: Text('Koi student record nahi hai. Admin panel se add karein.'),
-        ),
+        appBar: AppBar(title: const Text('Student Panel')),
+        body: const Center(child: Text('Student record nahi mila.')),
       );
     }
 
-    if (_selectedStudentIndex >= store.students.length) {
-      _selectedStudentIndex = 0;
-    }
-    final student = store.students[_selectedStudentIndex];
+    final student = store.students.firstWhere(
+      (s) => s.id == widget.studentId,
+      orElse: () => store.students.first,
+    );
 
-    return Scaffold(
-      appBar: AppBar(
-        title: const Text('Student / Parent Panel'),
-        backgroundColor: Colors.deepPurple,
-        foregroundColor: Colors.white,
-        actions: [
-          IconButton(
-            icon: const Icon(Icons.logout),
-            onPressed: () => Navigator.pushReplacement(
-              context,
-              MaterialPageRoute(builder: (_) => const LoginScreen()),
-            ),
-          ),
-        ],
-      ),
-      body: ListView(
+    Widget bodyContent;
+    if (_tabIndex == 0) {
+      // Tab 0: Home (Profile, Fees, Notices)
+      bodyContent = ListView(
         padding: const EdgeInsets.all(16),
         children: [
-          const Text(
-            'Student Chunein (Test karne ke liye):',
-            style: TextStyle(fontSize: 13, color: Colors.grey),
-          ),
-          const SizedBox(height: 6),
-          SingleChildScrollView(
-            scrollDirection: Axis.horizontal,
-            child: Row(
-              children: List.generate(store.students.length, (i) {
-                final s = store.students[i];
-                return Padding(
-                  padding: const EdgeInsets.only(right: 8),
-                  child: ChoiceChip(
-                    label: Text('${s.name} (${s.rollNo})'),
-                    selected: _selectedStudentIndex == i,
-                    onSelected: (_) => setState(() => _selectedStudentIndex = i),
-                  ),
-                );
-              }),
-            ),
-          ),
-          const SizedBox(height: 14),
-
-          // Profile & Attendance Card
           Card(
             color: Colors.deepPurple.shade50,
             child: ListTile(
@@ -807,8 +984,6 @@ class _StudentDashboardState extends State<StudentDashboard> {
             ),
           ),
           const SizedBox(height: 10),
-
-          // Fees Status Card
           Card(
             child: ListTile(
               leading: Icon(
@@ -826,8 +1001,30 @@ class _StudentDashboardState extends State<StudentDashboard> {
             ),
           ),
           const SizedBox(height: 16),
-
-          // Homework List
+          const Text(
+            'School Notices',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 6),
+          if (store.notices.isEmpty)
+            const Card(child: ListTile(title: Text('Koi naya notice nahi hai.')))
+          else
+            ...store.notices.map(
+              (n) => Card(
+                child: ListTile(
+                  leading:
+                      const Icon(Icons.notifications_active, color: Colors.red),
+                  title: Text(n),
+                ),
+              ),
+            ),
+        ],
+      );
+    } else if (_tabIndex == 1) {
+      // Tab 1: Homework & Timetable
+      bodyContent = ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
           const Text(
             'Aaj ka Homework',
             style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
@@ -845,28 +1042,147 @@ class _StudentDashboardState extends State<StudentDashboard> {
                 ),
               ),
             ),
-
           const SizedBox(height: 16),
-
-          // Notices List
           const Text(
-            'School Notices',
+            'Class Timetable',
             style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
           ),
           const SizedBox(height: 6),
-          if (store.notices.isEmpty)
-            const Card(child: ListTile(title: Text('Koi naya notice nahi hai.')))
-          else
-            ...store.notices.map(
-              (n) => Card(
-                child: ListTile(
-                  leading: const Icon(Icons.notifications_active, color: Colors.red),
-                  title: Text(n),
-                ),
+          ...store.timetable.entries.map((entry) {
+            return Card(
+              child: ExpansionTile(
+                leading: const Icon(Icons.schedule, color: Colors.deepPurple),
+                title: Text(entry.key,
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                children: entry.value
+                    .map((p) => ListTile(dense: true, title: Text(p)))
+                    .toList(),
+              ),
+            );
+          }),
+        ],
+      );
+    } else {
+      // Tab 2: Report Card
+      bodyContent = ListView(
+        padding: const EdgeInsets.all(16),
+        children: [
+          Card(
+            color: Colors.deepPurple,
+            child: Padding(
+              padding: const EdgeInsets.all(18),
+              child: Column(
+                children: [
+                  Text(
+                    store.schoolName,
+                    style: const TextStyle(color: Colors.white70, fontSize: 13),
+                  ),
+                  const SizedBox(height: 4),
+                  Text(
+                    'Report Card - ${student.name}',
+                    style: const TextStyle(
+                      color: Colors.white,
+                      fontSize: 18,
+                      fontWeight: FontWeight.bold,
+                    ),
+                  ),
+                  const SizedBox(height: 12),
+                  Row(
+                    mainAxisAlignment: MainAxisAlignment.spaceAround,
+                    children: [
+                      _ResultPill(
+                        label: 'Total',
+                        value: '${student.totalMarks}/${student.maxMarks}',
+                      ),
+                      _ResultPill(
+                        label: 'Percent',
+                        value: '${student.percentage.toStringAsFixed(1)}%',
+                      ),
+                      _ResultPill(label: 'Grade', value: student.grade),
+                    ],
+                  ),
+                ],
               ),
             ),
+          ),
+          const SizedBox(height: 14),
+          const Text(
+            'Subject-wise Marks',
+            style: TextStyle(fontSize: 17, fontWeight: FontWeight.bold),
+          ),
+          const SizedBox(height: 6),
+          ...student.marks.entries.map((e) {
+            final bool passed = e.value >= 33;
+            return Card(
+              child: ListTile(
+                leading: Icon(
+                  passed ? Icons.check_circle : Icons.error,
+                  color: passed ? Colors.green : Colors.red,
+                ),
+                title: Text(e.key,
+                    style: const TextStyle(fontWeight: FontWeight.w600)),
+                trailing: Text(
+                  '${e.value} / 100',
+                  style: const TextStyle(
+                      fontSize: 16, fontWeight: FontWeight.bold),
+                ),
+              ),
+            );
+          }),
+        ],
+      );
+    }
+
+    return Scaffold(
+      appBar: AppBar(
+        title: Text('${student.name} (${store.schoolName})'),
+        backgroundColor: Colors.deepPurple,
+        foregroundColor: Colors.white,
+        actions: [
+          IconButton(
+            icon: const Icon(Icons.logout),
+            onPressed: () => Navigator.pushReplacement(
+              context,
+              MaterialPageRoute(builder: (_) => const LoginScreen()),
+            ),
+          ),
         ],
       ),
+      body: bodyContent,
+      bottomNavigationBar: BottomNavigationBar(
+        type: BottomNavigationBarType.fixed,
+        currentIndex: _tabIndex,
+        onTap: (i) => setState(() => _tabIndex = i),
+        items: const [
+          BottomNavigationBarItem(icon: Icon(Icons.home), label: 'Home'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.menu_book), label: 'Study & Time'),
+          BottomNavigationBarItem(
+              icon: Icon(Icons.assessment), label: 'Report Card'),
+        ],
+      ),
+    );
+  }
+}
+
+class _ResultPill extends StatelessWidget {
+  final String label;
+  final String value;
+
+  const _ResultPill({required this.label, required this.value});
+
+  @override
+  Widget build(BuildContext context) {
+    return Column(
+      children: [
+        Text(value,
+            style: const TextStyle(
+                color: Colors.white,
+                fontSize: 18,
+                fontWeight: FontWeight.bold)),
+        Text(label,
+            style: const TextStyle(color: Colors.white70, fontSize: 12)),
+      ],
     );
   }
 }
