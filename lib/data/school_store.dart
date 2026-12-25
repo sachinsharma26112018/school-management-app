@@ -1,5 +1,7 @@
 import 'dart:convert';
+import 'package:flutter/foundation.dart';
 import 'package:shared_preferences/shared_preferences.dart';
+import 'package:supabase_flutter/supabase_flutter.dart';
 
 class StudentModel {
   final String id;
@@ -54,14 +56,14 @@ class StudentModel {
   Map<String, dynamic> toMap() => {
         'id': id,
         'name': name,
-        'rollNo': rollNo,
-        'className': className,
+        'roll_no': rollNo,
+        'class_name': className,
         'phone': phone,
         'password': password,
-        'feeAmount': feeAmount,
-        'feePaid': feePaid,
-        'totalDays': totalDays,
-        'presentDays': presentDays,
+        'fee_amount': feeAmount,
+        'fee_paid': feePaid,
+        'total_days': totalDays,
+        'present_days': presentDays,
         'marks': marks,
       };
 
@@ -84,28 +86,47 @@ class StudentModel {
     final rawPwd = map['password']?.toString() ?? '';
 
     return StudentModel(
-      id: map['id'] ?? '',
-      name: map['name'] ?? '',
-      rollNo: map['rollNo'] ?? '',
-      className: map['className'] ?? '10-A',
-      phone: map['phone'] ?? '',
+      id: map['id']?.toString() ?? '',
+      name: map['name']?.toString() ?? '',
+      rollNo: (map['roll_no'] ?? map['rollNo'] ?? '').toString(),
+      className: (map['class_name'] ?? map['className'] ?? '10-A').toString(),
+      phone: map['phone']?.toString() ?? '',
       password: rawPwd.isEmpty ? '1234' : rawPwd,
-      feeAmount: (map['feeAmount'] as num?)?.toInt() ?? 2500,
-      feePaid: map['feePaid'] ?? false,
-      totalDays: (map['totalDays'] as num?)?.toInt() ?? 20,
-      presentDays: (map['presentDays'] as num?)?.toInt() ?? 18,
+      feeAmount: ((map['fee_amount'] ?? map['feeAmount']) as num?)?.toInt() ?? 2500,
+      feePaid: (map['fee_paid'] ?? map['feePaid']) == true,
+      totalDays: ((map['total_days'] ?? map['totalDays']) as num?)?.toInt() ?? 20,
+      presentDays: ((map['present_days'] ?? map['presentDays']) as num?)?.toInt() ?? 18,
       marks: parsedMarks,
     );
   }
 }
 
+class NoticeModel {
+  final String id;
+  final String message;
+
+  NoticeModel({required this.id, required this.message});
+
+  Map<String, dynamic> toMap() => {
+        'id': id,
+        'message': message,
+      };
+
+  factory NoticeModel.fromMap(Map<String, dynamic> map) => NoticeModel(
+        id: map['id']?.toString() ?? '',
+        message: map['message']?.toString() ?? '',
+      );
+}
+
 class HomeworkModel {
+  final String id;
   final String subject;
   final String className;
   final String task;
   final String date;
 
   HomeworkModel({
+    required this.id,
     required this.subject,
     required this.className,
     required this.task,
@@ -113,17 +134,19 @@ class HomeworkModel {
   });
 
   Map<String, dynamic> toMap() => {
+        'id': id,
         'subject': subject,
-        'className': className,
+        'class_name': className,
         'task': task,
         'date': date,
       };
 
   factory HomeworkModel.fromMap(Map<String, dynamic> map) => HomeworkModel(
-        subject: map['subject'] ?? '',
-        className: map['className'] ?? '10-A',
-        task: map['task'] ?? '',
-        date: map['date'] ?? '',
+        id: map['id']?.toString() ?? DateTime.now().millisecondsSinceEpoch.toString(),
+        subject: map['subject']?.toString() ?? '',
+        className: (map['class_name'] ?? map['className'] ?? '10-A').toString(),
+        task: map['task']?.toString() ?? '',
+        date: map['date']?.toString() ?? 'Today',
       );
 }
 
@@ -131,11 +154,26 @@ class SchoolStore {
   SchoolStore._();
   static final SchoolStore instance = SchoolStore._();
 
+  // ==================== SUPABASE KEYS YAHAN DAALEIN ====================
+  static const String supabaseUrl = 'YOUR_SUPABASE_URL';
+  static const String supabaseKey = 'YOUR_SUPABASE_PUBLISHABLE_KEY';
+  // =====================================================================
+
+  static bool get isCloudConfigured =>
+      supabaseUrl.startsWith('https://') &&
+      !supabaseUrl.contains('YOUR_SUPABASE_URL') &&
+      supabaseKey.isNotEmpty &&
+      !supabaseKey.contains('YOUR_SUPABASE');
+
+  bool _supabaseReady = false;
+  bool get isCloudConnected => _supabaseReady;
+  String? lastCloudError;
+
   final SharedPreferencesAsync _prefs = SharedPreferencesAsync();
 
   String schoolName = 'Smart Public School';
   List<StudentModel> students = [];
-  List<String> notices = [];
+  List<NoticeModel> notices = [];
   List<HomeworkModel> homeworks = [];
 
   final Map<String, List<String>> timetable = {
@@ -178,6 +216,24 @@ class SchoolStore {
   };
 
   Future<void> init() async {
+    await _loadLocal();
+
+    if (isCloudConfigured) {
+      try {
+        await Supabase.initialize(
+          url: supabaseUrl,
+          publishableKey: supabaseKey,
+        );
+        _supabaseReady = true;
+        await syncFromCloud();
+      } catch (e) {
+        lastCloudError = e.toString();
+        debugPrint('Supabase init error: $e');
+      }
+    }
+  }
+
+  Future<void> _loadLocal() async {
     final String? savedName = await _prefs.getString('school_name');
     if (savedName != null && savedName.trim().isNotEmpty) {
       schoolName = savedName;
@@ -235,11 +291,23 @@ class SchoolStore {
 
     final String? noticesJson = await _prefs.getString('notices_data');
     if (noticesJson != null) {
-      notices = List<String>.from(jsonDecode(noticesJson));
+      final List decoded = jsonDecode(noticesJson);
+      notices = decoded.map((e) {
+        if (e is String) {
+          return NoticeModel(id: e.hashCode.toString(), message: e);
+        }
+        return NoticeModel.fromMap(Map<String, dynamic>.from(e));
+      }).toList();
     } else {
       notices = [
-        'Parent-Teacher Meeting (PTM) is Saturday 10:00 AM ko hai.',
-        'Half-Yearly Exam agle mahine ki 10 tarikh se shuru honge.',
+        NoticeModel(
+          id: '1',
+          message: 'Parent-Teacher Meeting (PTM) is Saturday 10:00 AM ko hai.',
+        ),
+        NoticeModel(
+          id: '2',
+          message: 'Half-Yearly Exam agle mahine ki 10 tarikh se shuru honge.',
+        ),
       ];
     }
 
@@ -252,12 +320,14 @@ class SchoolStore {
     } else {
       homeworks = [
         HomeworkModel(
+          id: '1',
           subject: 'Maths',
           className: '10-A',
           task: 'Exercise 4.2 ke sabhi sawal solve karke layein.',
           date: 'Today',
         ),
         HomeworkModel(
+          id: '2',
           subject: 'Science',
           className: '10-A',
           task: 'Chapter 3 ke important diagrams yaad karein.',
@@ -267,17 +337,56 @@ class SchoolStore {
     }
   }
 
-  Future<void> saveAll() async {
+  Future<void> _saveLocal() async {
     await _prefs.setString('school_name', schoolName);
     await _prefs.setString(
       'students_data',
       jsonEncode(students.map((s) => s.toMap()).toList()),
     );
-    await _prefs.setString('notices_data', jsonEncode(notices));
+    await _prefs.setString(
+      'notices_data',
+      jsonEncode(notices.map((n) => n.toMap()).toList()),
+    );
     await _prefs.setString(
       'homeworks_data',
       jsonEncode(homeworks.map((h) => h.toMap()).toList()),
     );
+  }
+
+  Future<bool> syncFromCloud() async {
+    if (!_supabaseReady) return false;
+    try {
+      final client = Supabase.instance.client;
+
+      final settingsData =
+          await client.from('school_settings').select().limit(1);
+      if (settingsData.isNotEmpty) {
+        final name = settingsData.first['school_name']?.toString() ?? '';
+        if (name.isNotEmpty) schoolName = name;
+      }
+
+      final studentsData = await client
+          .from('students')
+          .select()
+          .order('roll_no', ascending: true);
+      students = studentsData.map((e) => StudentModel.fromMap(e)).toList();
+
+      final noticesData =
+          await client.from('notices').select().order('id', ascending: false);
+      notices = noticesData.map((e) => NoticeModel.fromMap(e)).toList();
+
+      final hwData =
+          await client.from('homeworks').select().order('id', ascending: false);
+      homeworks = hwData.map((e) => HomeworkModel.fromMap(e)).toList();
+
+      lastCloudError = null;
+      await _saveLocal();
+      return true;
+    } catch (e) {
+      lastCloudError = e.toString();
+      debugPrint('Cloud sync error: $e');
+      return false;
+    }
   }
 
   StudentModel? authenticateStudent(String rollNo, String password) {
@@ -291,27 +400,57 @@ class SchoolStore {
   }
 
   Future<void> setSchoolName(String name) async {
-    if (name.trim().isNotEmpty) {
-      schoolName = name.trim();
-      await saveAll();
+    if (name.trim().isEmpty) return;
+    schoolName = name.trim();
+    await _saveLocal();
+    if (_supabaseReady) {
+      try {
+        await Supabase.instance.client
+            .from('school_settings')
+            .upsert({'id': 1, 'school_name': schoolName});
+      } catch (e) {
+        debugPrint('Cloud error: $e');
+      }
     }
   }
 
   Future<void> addStudent(StudentModel student) async {
     students.add(student);
-    await saveAll();
+    await _saveLocal();
+    if (_supabaseReady) {
+      try {
+        await Supabase.instance.client.from('students').upsert(student.toMap());
+      } catch (e) {
+        debugPrint('Cloud error: $e');
+      }
+    }
   }
 
   Future<void> deleteStudent(String id) async {
     students.removeWhere((s) => s.id == id);
-    await saveAll();
+    await _saveLocal();
+    if (_supabaseReady) {
+      try {
+        await Supabase.instance.client.from('students').delete().eq('id', id);
+      } catch (e) {
+        debugPrint('Cloud error: $e');
+      }
+    }
   }
 
   Future<void> toggleFeeStatus(String id) async {
     final index = students.indexWhere((s) => s.id == id);
-    if (index != -1) {
-      students[index].feePaid = !students[index].feePaid;
-      await saveAll();
+    if (index == -1) return;
+    students[index].feePaid = !students[index].feePaid;
+    await _saveLocal();
+    if (_supabaseReady) {
+      try {
+        await Supabase.instance.client
+            .from('students')
+            .update({'fee_paid': students[index].feePaid}).eq('id', id);
+      } catch (e) {
+        debugPrint('Cloud error: $e');
+      }
     }
   }
 
@@ -322,34 +461,85 @@ class SchoolStore {
         s.presentDays += 1;
       }
     }
-    await saveAll();
+    await _saveLocal();
+    if (_supabaseReady && students.isNotEmpty) {
+      try {
+        await Supabase.instance.client
+            .from('students')
+            .upsert(students.map((s) => s.toMap()).toList());
+      } catch (e) {
+        debugPrint('Cloud error: $e');
+      }
+    }
   }
 
   Future<void> updateMarks(String studentId, Map<String, int> newMarks) async {
     final index = students.indexWhere((s) => s.id == studentId);
-    if (index != -1) {
-      students[index].marks = newMarks;
-      await saveAll();
+    if (index == -1) return;
+    students[index].marks = newMarks;
+    await _saveLocal();
+    if (_supabaseReady) {
+      try {
+        await Supabase.instance.client
+            .from('students')
+            .update({'marks': newMarks}).eq('id', studentId);
+      } catch (e) {
+        debugPrint('Cloud error: $e');
+      }
     }
   }
 
   Future<void> addNotice(String text) async {
-    notices.insert(0, text);
-    await saveAll();
+    final notice = NoticeModel(
+      id: DateTime.now().millisecondsSinceEpoch.toString(),
+      message: text,
+    );
+    notices.insert(0, notice);
+    await _saveLocal();
+    if (_supabaseReady) {
+      try {
+        await Supabase.instance.client.from('notices').upsert(notice.toMap());
+      } catch (e) {
+        debugPrint('Cloud error: $e');
+      }
+    }
   }
 
   Future<void> deleteNotice(int index) async {
+    final id = notices[index].id;
     notices.removeAt(index);
-    await saveAll();
+    await _saveLocal();
+    if (_supabaseReady) {
+      try {
+        await Supabase.instance.client.from('notices').delete().eq('id', id);
+      } catch (e) {
+        debugPrint('Cloud error: $e');
+      }
+    }
   }
 
   Future<void> addHomework(HomeworkModel hw) async {
     homeworks.insert(0, hw);
-    await saveAll();
+    await _saveLocal();
+    if (_supabaseReady) {
+      try {
+        await Supabase.instance.client.from('homeworks').upsert(hw.toMap());
+      } catch (e) {
+        debugPrint('Cloud error: $e');
+      }
+    }
   }
 
   Future<void> deleteHomework(int index) async {
+    final id = homeworks[index].id;
     homeworks.removeAt(index);
-    await saveAll();
+    await _saveLocal();
+    if (_supabaseReady) {
+      try {
+        await Supabase.instance.client.from('homeworks').delete().eq('id', id);
+      } catch (e) {
+        debugPrint('Cloud error: $e');
+      }
+    }
   }
 }
