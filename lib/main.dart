@@ -14,7 +14,7 @@ class SchoolManagementApp extends StatelessWidget {
   Widget build(BuildContext context) {
     return MaterialApp(
       debugShowCheckedModeBanner: false,
-      title: 'School Management App',
+      title: 'Smart School',
       theme: ThemeData(
         colorScheme: ColorScheme.fromSeed(seedColor: Colors.indigo),
         useMaterial3: true,
@@ -69,7 +69,9 @@ class LoginScreen extends StatefulWidget {
 
 class _LoginScreenState extends State<LoginScreen> {
   String selectedRole = 'Admin';
-  final TextEditingController _idController = TextEditingController(text: 'admin');
+  bool _isLoading = false;
+  final TextEditingController _idController =
+      TextEditingController(text: 'admin');
   final TextEditingController _passwordController =
       TextEditingController(text: '1234');
   final List<String> roles = ['Admin', 'Teacher', 'Student'];
@@ -95,9 +97,16 @@ class _LoginScreenState extends State<LoginScreen> {
     });
   }
 
-  void _login() {
+  Future<void> _login() async {
     final id = _idController.text.trim();
     final pwd = _passwordController.text.trim();
+
+    if (SchoolStore.instance.isCloudConnected) {
+      setState(() => _isLoading = true);
+      await SchoolStore.instance.syncFromCloud();
+      if (!mounted) return;
+      setState(() => _isLoading = false);
+    }
 
     if (selectedRole == 'Admin') {
       if (id.toLowerCase() == 'admin' && pwd == '1234') {
@@ -140,6 +149,7 @@ class _LoginScreenState extends State<LoginScreen> {
 
   @override
   Widget build(BuildContext context) {
+    final isCloud = SchoolStore.instance.isCloudConnected;
     return Scaffold(
       backgroundColor: Colors.indigo.shade50,
       body: Center(
@@ -162,11 +172,19 @@ class _LoginScreenState extends State<LoginScreen> {
                     style: const TextStyle(
                         fontSize: 22, fontWeight: FontWeight.bold),
                   ),
-                  const Text(
-                    'Apna Role chunein aur Login karein',
-                    style: TextStyle(color: Colors.grey),
+                  const SizedBox(height: 4),
+                  Chip(
+                    avatar: Icon(
+                      isCloud ? Icons.cloud_done : Icons.phone_android,
+                      size: 16,
+                      color: isCloud ? Colors.green : Colors.orange,
+                    ),
+                    label: Text(
+                      isCloud ? 'Online Cloud Sync On' : 'Offline Local Mode',
+                      style: const TextStyle(fontSize: 11),
+                    ),
                   ),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 14),
                   Wrap(
                     spacing: 8,
                     children: roles.map((role) {
@@ -179,7 +197,7 @@ class _LoginScreenState extends State<LoginScreen> {
                       );
                     }).toList(),
                   ),
-                  const SizedBox(height: 18),
+                  const SizedBox(height: 16),
                   TextField(
                     controller: _idController,
                     decoration: InputDecoration(
@@ -205,7 +223,7 @@ class _LoginScreenState extends State<LoginScreen> {
                     width: double.infinity,
                     height: 48,
                     child: ElevatedButton(
-                      onPressed: _login,
+                      onPressed: _isLoading ? null : _login,
                       style: ElevatedButton.styleFrom(
                         backgroundColor: Colors.indigo,
                         foregroundColor: Colors.white,
@@ -213,10 +231,19 @@ class _LoginScreenState extends State<LoginScreen> {
                           borderRadius: BorderRadius.circular(12),
                         ),
                       ),
-                      child: Text(
-                        '$selectedRole Login',
-                        style: const TextStyle(fontSize: 16),
-                      ),
+                      child: _isLoading
+                          ? const SizedBox(
+                              width: 22,
+                              height: 22,
+                              child: CircularProgressIndicator(
+                                color: Colors.white,
+                                strokeWidth: 2,
+                              ),
+                            )
+                          : Text(
+                              '$selectedRole Login',
+                              style: const TextStyle(fontSize: 16),
+                            ),
                     ),
                   ),
                   const SizedBox(height: 12),
@@ -253,6 +280,23 @@ class AdminDashboard extends StatefulWidget {
 class _AdminDashboardState extends State<AdminDashboard> {
   int _tabIndex = 0;
   final SchoolStore store = SchoolStore.instance;
+
+  Future<void> _refreshData() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await store.syncFromCloud();
+    if (mounted) setState(() {});
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(
+          ok
+              ? 'Cloud se naya data aa gaya!'
+              : store.isCloudConnected
+                  ? 'Sync fail hua (Internet check karein)'
+                  : 'Offline Mode active hai',
+        ),
+      ),
+    );
+  }
 
   void _showSchoolNameDialog() {
     final nameCtrl = TextEditingController(text: store.schoolName);
@@ -358,7 +402,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
               nav.pop();
               if (mounted) setState(() {});
               messenger.showSnackBar(
-                const SnackBar(content: Text('Student Add aur Save ho gaya!')),
+                const SnackBar(content: Text('Student Save ho gaya!')),
               );
             },
             child: const Text('Save'),
@@ -454,6 +498,25 @@ class _AdminDashboardState extends State<AdminDashboard> {
               onTap: _showSchoolNameDialog,
             ),
           ),
+          const SizedBox(height: 8),
+          Card(
+            child: ListTile(
+              leading: Icon(
+                store.isCloudConnected ? Icons.cloud_done : Icons.cloud_off,
+                color: store.isCloudConnected ? Colors.green : Colors.orange,
+              ),
+              title: Text(
+                store.isCloudConnected
+                    ? 'Online Cloud Database Connected'
+                    : 'Offline Local Storage Mode',
+              ),
+              subtitle: Text(
+                store.isCloudConnected
+                    ? 'Sabhi phones par data internet se sync ho raha hai.'
+                    : 'Alag-alag phones par sync karne ke liye school_store.dart mein Supabase URL & Key daalein.',
+              ),
+            ),
+          ),
         ],
       );
     } else if (_tabIndex == 1) {
@@ -512,7 +575,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
                 return Card(
                   child: ListTile(
                     leading: const Icon(Icons.campaign, color: Colors.indigo),
-                    title: Text(store.notices[index]),
+                    title: Text(store.notices[index].message),
                     trailing: IconButton(
                       icon: const Icon(Icons.delete_outline, color: Colors.red),
                       onPressed: () async {
@@ -532,6 +595,7 @@ class _AdminDashboardState extends State<AdminDashboard> {
         backgroundColor: Colors.indigo,
         foregroundColor: Colors.white,
         actions: [
+          IconButton(icon: const Icon(Icons.refresh), onPressed: _refreshData),
           IconButton(
             icon: const Icon(Icons.logout),
             onPressed: () => Navigator.pushReplacement(
@@ -621,9 +685,25 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
   @override
   void initState() {
     super.initState();
+    _initAttendanceMap();
+  }
+
+  void _initAttendanceMap() {
     for (var s in store.students) {
-      _todayPresent[s.id] = true;
+      _todayPresent.putIfAbsent(s.id, () => true);
     }
+  }
+
+  Future<void> _refreshData() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await store.syncFromCloud();
+    _initAttendanceMap();
+    if (mounted) setState(() {});
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(ok ? 'Data Refresh ho gaya!' : 'Offline Mode / Check Internet'),
+      ),
+    );
   }
 
   Future<void> _saveAttendance() async {
@@ -743,6 +823,7 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
               final messenger = ScaffoldMessenger.of(context);
               await store.addHomework(
                 HomeworkModel(
+                  id: DateTime.now().millisecondsSinceEpoch.toString(),
                   subject: subjectCtrl.text.trim(),
                   className: classCtrl.text.trim().isEmpty
                       ? '10-A'
@@ -768,7 +849,6 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
   Widget build(BuildContext context) {
     Widget bodyContent;
     if (_tabIndex == 0) {
-      // Tab 0: Attendance
       bodyContent = store.students.isEmpty
           ? const Center(
               child: Text('Koi student nahi hai. Admin panel se add karein.'),
@@ -834,7 +914,6 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
               ],
             );
     } else if (_tabIndex == 1) {
-      // Tab 1: Exam Marks
       bodyContent = store.students.isEmpty
           ? const Center(child: Text('Koi student nahi hai.'))
           : ListView.builder(
@@ -862,7 +941,6 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
               },
             );
     } else if (_tabIndex == 2) {
-      // Tab 2: Homework
       bodyContent = store.homeworks.isEmpty
           ? const Center(child: Text('Koi homework post nahi kiya gaya hai.'))
           : ListView.builder(
@@ -887,7 +965,6 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
               },
             );
     } else {
-      // Tab 3: Timetable
       bodyContent = const TimetableView();
     }
 
@@ -897,6 +974,7 @@ class _TeacherDashboardState extends State<TeacherDashboard> {
         backgroundColor: Colors.teal,
         foregroundColor: Colors.white,
         actions: [
+          IconButton(icon: const Icon(Icons.refresh), onPressed: _refreshData),
           IconButton(
             icon: const Icon(Icons.logout),
             onPressed: () => Navigator.pushReplacement(
@@ -946,6 +1024,17 @@ class _StudentDashboardState extends State<StudentDashboard> {
   int _tabIndex = 0;
   final SchoolStore store = SchoolStore.instance;
 
+  Future<void> _refreshData() async {
+    final messenger = ScaffoldMessenger.of(context);
+    final ok = await store.syncFromCloud();
+    if (mounted) setState(() {});
+    messenger.showSnackBar(
+      SnackBar(
+        content: Text(ok ? 'Latest Data Load ho gaya!' : 'Offline Mode / Check Internet'),
+      ),
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
     if (store.students.isEmpty) {
@@ -962,7 +1051,6 @@ class _StudentDashboardState extends State<StudentDashboard> {
 
     Widget bodyContent;
     if (_tabIndex == 0) {
-      // Tab 0: Home (Profile, Fees, Notices)
       bodyContent = ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -1014,14 +1102,13 @@ class _StudentDashboardState extends State<StudentDashboard> {
                 child: ListTile(
                   leading:
                       const Icon(Icons.notifications_active, color: Colors.red),
-                  title: Text(n),
+                  title: Text(n.message),
                 ),
               ),
             ),
         ],
       );
     } else if (_tabIndex == 1) {
-      // Tab 1: Homework & Timetable
       bodyContent = ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -1063,7 +1150,6 @@ class _StudentDashboardState extends State<StudentDashboard> {
         ],
       );
     } else {
-      // Tab 2: Report Card
       bodyContent = ListView(
         padding: const EdgeInsets.all(16),
         children: [
@@ -1139,6 +1225,7 @@ class _StudentDashboardState extends State<StudentDashboard> {
         backgroundColor: Colors.deepPurple,
         foregroundColor: Colors.white,
         actions: [
+          IconButton(icon: const Icon(Icons.refresh), onPressed: _refreshData),
           IconButton(
             icon: const Icon(Icons.logout),
             onPressed: () => Navigator.pushReplacement(
